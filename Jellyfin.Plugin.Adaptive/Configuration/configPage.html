@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Adaptive Streaming</title>
+</head>
+<body>
+    <div id="AdaptiveConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="AdaptiveConfigForm">
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label">
+                            <input id="Enabled" type="checkbox" is="emby-checkbox" />
+                            <span>Enable adaptive streaming for remote clients</span>
+                        </label>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="CachePath">Cache path</label>
+                        <input id="CachePath" type="text" is="emby-input" />
+                        <div class="fieldDescription">Where encoded versions are kept. Leave empty for the Jellyfin cache folder.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="CacheSizeGb">Cache size (GB)</label>
+                        <input id="CacheSizeGb" type="number" is="emby-input" min="1" />
+                        <div class="fieldDescription">Least recently watched titles are removed above this size.</div>
+                    </div>
+                    <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                        <span>Save</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var id = '349423a6-b75e-4804-8440-9e12fcef1455';
+                var page = document.querySelector('#AdaptiveConfigPage');
+
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(id).then(function (config) {
+                        page.querySelector('#Enabled').checked = config.Enabled;
+                        page.querySelector('#CachePath').value = config.CachePath;
+                        page.querySelector('#CacheSizeGb').value = config.CacheSizeGb;
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+
+                page.querySelector('#AdaptiveConfigForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(id).then(function (config) {
+                        config.Enabled = page.querySelector('#Enabled').checked;
+                        config.CachePath = page.querySelector('#CachePath').value;
+                        config.CacheSizeGb = parseInt(page.querySelector('#CacheSizeGb').value, 10);
+                        ApiClient.updatePluginConfiguration(id, config).then(Dashboard.processPluginConfigurationUpdateResult);
+                    });
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>

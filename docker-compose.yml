@@ -1,0 +1,12 @@
+# Dev server. Build first: dotnet publish Jellyfin.Plugin.Adaptive -c Release -o dist/Adaptive
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:12.4
+    ports:
+      - "8096:8096"
+    volumes:
+      - ./dev/config:/config
+      - ./dev/cache:/cache
+      - ./dev/media:/media:ro
+      - ./dist/Adaptive:/config/plugins/Adaptive
+    restart: unless-stopped
