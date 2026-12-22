@@ -40,7 +40,14 @@ Dashboard → Plugins → Adaptive Streaming:
 
 ## Install
 
-Grab `jellyfin-plugin-adaptive.zip` from the releases, unzip `Jellyfin.Plugin.Adaptive.dll` into `<jellyfin config>/plugins/Adaptive/` and restart Jellyfin.
+1. Dashboard → Plugins → Repositories (the gear/manage icon) → add:
+   ```
+   https://raw.githubusercontent.com/outcast292/jellyfin-plugin-adaptive/main/manifest.json
+   ```
+2. Catalog → **Adaptive Streaming** → Install.
+3. Restart Jellyfin.
+
+Manual install: grab `jellyfin-plugin-adaptive.zip` from the releases, unzip it into `<jellyfin config>/plugins/Adaptive/` and restart.
 
 ## Development
 
