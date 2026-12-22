@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.1.1.0",
+        "changelog": "Update the plugin manifest from CI on release tags",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/outcast292/jellyfin-plugin-adaptive/releases/download/v0.1.1/jellyfin-plugin-adaptive.zip",
+        "checksum": "9fc56d915d8eac2f2dbfb7b96719b85f",
+        "timestamp": "2026-12-22T20:57:49Z"
+      },
+      {
         "version": "0.1.0.0",
         "changelog": "First release.",
         "targetAbi": "12.4.0.0",
