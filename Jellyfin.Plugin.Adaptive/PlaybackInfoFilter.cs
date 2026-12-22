@@ -72,15 +72,17 @@ public class PlaybackInfoFilter : IAsyncActionFilter
 
             served.Add(id);
             token ??= (await _auth.GetAuthorizationInfo(context.HttpContext).ConfigureAwait(false)).Token;
-            var copyAudio = ladder.CanCopyAudio && Supports(request.Profile, ladder.AudioCodec, audio: true);
+            var start = ladder.StartFor(request.MaxBitrate);
+            // A 640k surround track would eat most of a slow link, so those sessions get stereo AAC.
+            var copyAudio = start == "orig" && ladder.CanCopyAudio && Supports(request.Profile, ladder.AudioCodec, audio: true);
 
             source.SupportsDirectPlay = false;
             source.SupportsDirectStream = false;
             source.SupportsTranscoding = true;
-            source.TranscodingUrl = $"/Adaptive/{id:N}/master.m3u8?ApiKey={token}&start={ladder.StartFor(request.MaxBitrate)}&copyAudio={copyAudio}";
+            source.TranscodingUrl = $"/Adaptive/{id:N}/master.m3u8?ApiKey={token}&start={start}&copyAudio={copyAudio}";
             source.TranscodingSubProtocol = MediaStreamProtocol.hls;
             source.TranscodingContainer = "ts";
-            _logger.LogInformation("Adaptive stream for {Source}, start on {Start}", source.Name ?? source.Id, ladder.StartFor(request.MaxBitrate));
+            _logger.LogInformation("Adaptive stream for {Source}, start on {Start}", source.Name ?? source.Id, start);
         }
 
         _ = Task.Run(() => _cache.Shrink(id => served.Contains(id) || _encoder.IsBusy(id)));

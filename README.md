@@ -64,8 +64,11 @@ Jellyfin runs on http://localhost:8096 with the plugin loaded. Put test videos i
 
 ```sh
 docker compose --profile test up -d toxiproxy
-python3 test/abr.py <item-id> <api-key> "0:0,45:800,105:0"   # seconds:kbps, 0 = unlimited
+python3 test/abr.py <api-key> <item-id>                  # unlimited, 800 kbps at 45s, unlimited at 105s
+python3 test/abr.py <api-key> <item-a>@0:1500/90 <item-b>@0:0,30:1000,60:0
 ```
+
+Each `item@seconds:kbps,...[/stop-after]` runs at the same time as the others, through its own proxy; use a different item for each.
 
 ## License
 

@@ -88,7 +88,8 @@ public class Ladder
         foreach (var r in Rungs.OrderBy(r => r.Name != start))
         {
             var width = (int)Math.Round(Width * r.Height / (double)Height / 2) * 2;
-            var peak = (long)(r.Bitrate * (r.Name == "orig" ? 1.3 : 1.1)) + audioRate;
+            // Encoded rungs are capped by maxrate, the original only has its average.
+            var peak = (long)(r.Name == "orig" ? r.Bitrate * 1.3 : r.Bitrate) + audioRate;
             sb.Append(CultureInfo.InvariantCulture, $"#EXT-X-STREAM-INF:BANDWIDTH={peak},RESOLUTION={width}x{r.Height},CODECS=\"{VideoCodecTag(r)},{audioCodec}\",AUDIO=\"a\"\n");
             sb.Append(r.Name).Append("/index.m3u8\n");
         }
