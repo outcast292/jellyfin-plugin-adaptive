@@ -9,6 +9,8 @@ namespace Jellyfin.Plugin.Adaptive;
 // Runs ffmpeg ahead of the player. Two kinds of job per item:
 //  enc  - the lower rungs and audio, kept in the cache
 //  copy - the original video, stream copied, read at a capped rate and thrown away later
+// Each job writes into its own folder and finished segments are renamed into place, so a
+// restarted job never rewrites a file someone is reading.
 public sealed class Encoder : IDisposable
 {
     private const int Ahead = 4;
@@ -20,6 +22,7 @@ public sealed class Encoder : IDisposable
     private readonly ILogger<Encoder> _logger;
     private readonly Dictionary<string, Job> _jobs = [];
     private readonly Timer _reaper;
+    private readonly Timer _mover;
 
     public Encoder(IMediaEncoder media, Cache cache, ILogger<Encoder> logger)
     {
@@ -27,6 +30,7 @@ public sealed class Encoder : IDisposable
         _cache = cache;
         _logger = logger;
         _reaper = new Timer(_ => Reap(), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+        _mover = new Timer(_ => MoveAll(), null, TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(250));
     }
 
     public bool IsBusy(Guid itemId)
@@ -47,7 +51,7 @@ public sealed class Encoder : IDisposable
         var deadline = DateTime.UtcNow + Wait;
         while (DateTime.UtcNow < deadline)
         {
-            if (IsComplete(dir, rung, n, ladder.Count))
+            if (File.Exists(file))
             {
                 Touch(key);
                 if (copy)
@@ -80,6 +84,7 @@ public sealed class Encoder : IDisposable
     public void Dispose()
     {
         _reaper.Dispose();
+        _mover.Dispose();
         lock (_jobs)
         {
             foreach (var job in _jobs.Values)
@@ -91,15 +96,30 @@ public sealed class Encoder : IDisposable
         }
     }
 
-    // A segment is done once the muxer has moved on to the next one, or the job got to the end.
-    private static bool IsComplete(string dir, string rung, int n, int count) =>
-        File.Exists(Path.Combine(dir, rung, (n + 1) + ".ts"))
-        || (n == count - 1 && File.Exists(Path.Combine(dir, rung, "done")));
+    // The muxer is done with a segment once it has opened the next one.
+    private static void Move(Job job, bool all)
+    {
+        lock (job)
+        {
+            foreach (var o in job.Outputs)
+            {
+                var k = job.Next[o];
+                while (File.Exists(Path.Combine(job.Temp, o, k + ".ts"))
+                    && (all || File.Exists(Path.Combine(job.Temp, o, (k + 1) + ".ts"))))
+                {
+                    File.Move(Path.Combine(job.Temp, o, k + ".ts"), Path.Combine(job.Dir, o, k + ".ts"), true);
+                    k++;
+                }
+
+                job.Next[o] = k;
+            }
+        }
+    }
 
     private static int Progress(string dir, string rung, int from)
     {
         var n = from;
-        while (File.Exists(Path.Combine(dir, rung, (n + 1) + ".ts")))
+        while (File.Exists(Path.Combine(dir, rung, n + ".ts")))
         {
             n++;
         }
@@ -118,13 +138,14 @@ public sealed class Encoder : IDisposable
     private Job Start(Guid itemId, Ladder ladder, string dir, int n, bool copy)
     {
         var outputs = copy ? new[] { "orig" } : ladder.Encoded.Select(r => r.Name).Append("aac").Concat(ladder.CanCopyAudio ? ["copy"] : []).ToArray();
+        var temp = Path.Combine(dir, ".job-" + Guid.NewGuid().ToString("N")[..8]);
         foreach (var o in outputs)
         {
             Directory.CreateDirectory(Path.Combine(dir, o));
-            File.Delete(Path.Combine(dir, o, "done"));
+            Directory.CreateDirectory(Path.Combine(temp, o));
         }
 
-        var args = Args(ladder, dir, n, copy);
+        var args = Args(ladder, temp, n, copy);
         _logger.LogInformation("Starting {Kind} job for {ItemId} at segment {N}", copy ? "copy" : "enc", itemId, n);
         _logger.LogDebug("ffmpeg {Args}", args);
 
@@ -139,7 +160,7 @@ public sealed class Encoder : IDisposable
             EnableRaisingEvents = true,
         };
 
-        var job = new Job(itemId, n, process);
+        var job = new Job(itemId, n, process) { Dir = dir, Temp = temp, Outputs = outputs, Next = outputs.ToDictionary(o => o, _ => n) };
         var errors = new StringBuilder();
         process.ErrorDataReceived += (_, e) =>
         {
@@ -150,15 +171,17 @@ public sealed class Encoder : IDisposable
         };
         process.Exited += (_, _) =>
         {
+            Move(job, all: process.ExitCode == 0);
             job.Exited = true;
-            if (process.ExitCode == 0)
+            try
             {
-                foreach (var o in outputs)
-                {
-                    File.WriteAllText(Path.Combine(dir, o, "done"), string.Empty);
-                }
+                Directory.Delete(temp, true);
             }
-            else if (!job.Killed)
+            catch (IOException)
+            {
+            }
+
+            if (process.ExitCode != 0 && !job.Killed)
             {
                 _logger.LogError("ffmpeg failed for {ItemId} ({Code}): {Errors}", itemId, process.ExitCode, errors);
             }
@@ -239,6 +262,27 @@ public sealed class Encoder : IDisposable
         return sb.ToString();
     }
 
+    private void MoveAll()
+    {
+        List<Job> jobs;
+        lock (_jobs)
+        {
+            jobs = _jobs.Values.Where(j => !j.Exited).ToList();
+        }
+
+        foreach (var job in jobs)
+        {
+            try
+            {
+                Move(job, all: false);
+            }
+            catch (IOException e)
+            {
+                _logger.LogDebug(e, "Moving segments of {ItemId}", job.ItemId);
+            }
+        }
+    }
+
     private void Touch(string key)
     {
         lock (_jobs)
@@ -280,6 +324,15 @@ public sealed class Encoder : IDisposable
         public Guid ItemId { get; } = itemId;
 
         public Process Process { get; } = process;
+
+        public required string Dir { get; init; }
+
+        public required string Temp { get; init; }
+
+        public required string[] Outputs { get; init; }
+
+        // Next segment to move, per output.
+        public required Dictionary<string, int> Next { get; init; }
 
         public int Start { get; } = start;
 

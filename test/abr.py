@@ -7,6 +7,7 @@ schedule is "seconds:kbps,..." where kbps 0 means unlimited,
 default "0:0,45:800,105:0". Needs: docker compose --profile test up -d toxiproxy
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -69,7 +70,7 @@ def main():
     toxi("POST", "/proxies", {"name": "jf", "listen": "0.0.0.0:8097", "upstream": "jellyfin:8096"})
     set_rate(0)
 
-    cmd = ["docker", "compose", "--profile", "test", "run", "--rm", "-e", "GST_DEBUG=hlsdemux2:4", "player",
+    cmd = ["docker", "compose", "--profile", "test", "run", "--rm", "-e", os.environ.get("ABR_GST_DEBUG", "GST_DEBUG=hlsdemux2:4"), "player",
            "gst-launch-1.0", "-v", "playbin3", f"uri=http://toxiproxy:8097{path}",
            "video-sink=identity silent=false ! fakesink sync=true", "audio-sink=fakesink sync=true"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -83,9 +84,12 @@ def main():
 
     threading.Thread(target=drive, daemon=True).start()
 
+    raw = open(os.environ["ABR_LOG"], "w") if os.environ.get("ABR_LOG") else None
     frames, switches, errors = [], [], []
     for line in proc.stdout:
         now = time.monotonic() - start
+        if raw:
+            raw.write(f"{now:7.2f} {line}")
         if m := re.search(r"pts: (\d+):(\d+):([\d.]+), duration: (\d+):(\d+):([\d.]+)", line):
             h, mi, s, dh, dm, ds = m.groups()
             frames.append((now, int(h) * 3600 + int(mi) * 60 + float(s), int(dh) * 3600 + int(dm) * 60 + float(ds)))
