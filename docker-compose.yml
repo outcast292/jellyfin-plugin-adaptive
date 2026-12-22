@@ -10,3 +10,16 @@ services:
       - ./dev/media:/media:ro
       - ./dist/Adaptive:/config/plugins/Adaptive
     restart: unless-stopped
+
+  # ABR test rig: test/abr.py drives these.
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.13.0
+    ports:
+      - "8474:8474"
+    profiles: [test]
+
+  player:
+    build:
+      context: test
+      dockerfile: player.Dockerfile
+    profiles: [test]

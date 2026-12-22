@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Play an item through a throttled link and check the player adapts cleanly.
+
+usage: test/abr.py <item-id> <api-key> [schedule]
+
+schedule is "seconds:kbps,..." where kbps 0 means unlimited,
+default "0:0,45:800,105:0". Needs: docker compose --profile test up -d toxiproxy
+"""
+import json
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+TOXI = "http://localhost:8474"
+FRAME_GAP = 1.5  # in frame durations
+MAX_SKIP = 3  # frames; copy segments of open-GOP sources can lose a couple at a switch
+MAX_STALL = 15  # seconds; a big in-flight segment has to finish before the player can switch
+
+
+def toxi(method, path, body=None):
+    req = urllib.request.Request(TOXI + path, method=method, data=json.dumps(body).encode() if body else None)
+    try:
+        return urllib.request.urlopen(req).read()
+    except urllib.error.HTTPError as e:
+        if e.code not in (404, 409):
+            raise
+
+
+def set_rate(kbps):
+    toxi("DELETE", "/proxies/jf/toxics/bw")
+    if kbps:
+        toxi("POST", "/proxies/jf/toxics", {"name": "bw", "type": "bandwidth", "stream": "downstream",
+                                           "attributes": {"rate": kbps // 8}})
+
+
+def ladder(item, key):
+    url = f"http://localhost:8096/Adaptive/{item}/master.m3u8?ApiKey={key}"
+    lines = urllib.request.urlopen(url).read().decode().splitlines()
+    return {int(re.search(r"BANDWIDTH=(\d+)", l)[1]): lines[i + 1].split("/")[0]
+            for i, l in enumerate(lines) if l.startswith("#EXT-X-STREAM-INF")}
+
+
+def main():
+    item, key = sys.argv[1], sys.argv[2]
+    schedule = [tuple(map(int, p.split(":"))) for p in (sys.argv[3] if len(sys.argv) > 3 else "0:0,45:800,105:0").split(",")]
+    rungs = ladder(item, key)
+
+    toxi("POST", "/proxies", {"name": "jf", "listen": "0.0.0.0:8097", "upstream": "jellyfin:8096"})
+    set_rate(0)
+
+    cmd = ["docker", "compose", "--profile", "test", "run", "--rm", "-e", "GST_DEBUG=hlsdemux2:4", "player",
+           "gst-launch-1.0", "-v", "playbin3", f"uri=http://toxiproxy:8097/Adaptive/{item}/master.m3u8?ApiKey={key}",
+           "video-sink=identity silent=false ! fakesink sync=true", "audio-sink=fakesink sync=true"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    start = time.monotonic()
+
+    def drive():
+        for at, kbps in schedule:
+            time.sleep(max(0, start + at - time.monotonic()))
+            set_rate(kbps)
+            print(f"{at:6.1f}s  link {'unlimited' if not kbps else f'{kbps} kbps'}")
+
+    threading.Thread(target=drive, daemon=True).start()
+
+    frames, switches, errors = [], [], []
+    for line in proc.stdout:
+        now = time.monotonic() - start
+        if m := re.search(r"pts: (\d+):(\d+):([\d.]+), duration: (\d+):(\d+):([\d.]+)", line):
+            h, mi, s, dh, dm, ds = m.groups()
+            frames.append((now, int(h) * 3600 + int(mi) * 60 + float(s), int(dh) * 3600 + int(dm) * 60 + float(ds)))
+        elif m := re.search(r"switching to bitrate (\d+)bps", line):
+            switches.append((now, rungs.get(int(m[1]), m[1])))
+            print(f"{now:6.1f}s  -> {switches[-1][1]}")
+        elif m := re.search(r"initial variant selected : `variant-(\d+)bps", line):
+            switches.append((now, rungs.get(int(m[1]), m[1])))
+            print(f"{now:6.1f}s  start {switches[-1][1]}")
+        elif "ERROR" in line or "error:" in line.lower():
+            errors.append(f"{now:6.1f}s  {line.strip()[:160]}")
+    proc.wait()
+    set_rate(0)
+
+    stalls = [(a[0], b[0] - a[0]) for a, b in zip(frames, frames[1:]) if b[0] - a[0] > 1.0]
+    jumps = [(b[0], b[1] - a[1], a[2]) for a, b in zip(frames, frames[1:])
+             if not 0 < b[1] - a[1] < FRAME_GAP * a[2]]
+
+    print(f"\nframes {len(frames)}  switches {len(switches)}  stalls {len(stalls)}  pts jumps {len(jumps)}  errors {len(errors)}")
+    for at, d in stalls:
+        print(f"  stall  {at:6.1f}s  {d:.1f}s")
+    for at, d, fd in jumps[:20]:
+        print(f"  jump   {at:6.1f}s  {d / fd:+.1f} frames")
+    for e in errors[:10]:
+        print(f"  error  {e}")
+
+    low = [r for t, r in switches if r in ("v480", "v360")]
+    climbed = switches and switches[-1][1] in ("orig", "v720")
+    bad_jumps = [j for j in jumps if not 0 < j[1] / j[2] <= MAX_SKIP + 0.5]
+    ok = low and climbed and not bad_jumps and not errors and all(d < MAX_STALL for _, d in stalls)
+    print("PASS" if ok else "FAIL")
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()
