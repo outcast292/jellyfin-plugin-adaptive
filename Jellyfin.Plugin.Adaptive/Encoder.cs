@@ -244,12 +244,8 @@ public sealed class Encoder : IDisposable
 
         foreach (var r in rungs)
         {
-            var b = r.Bitrate;
-            sb.Append(CultureInfo.InvariantCulture, $" -map [v{r.Name}] -an");
-            sb.Append(l.Hevc
-                ? $" -c:v libx265 -preset superfast -x265-params log-level=error:open-gop=0:scenecut=0"
-                : $" -c:v libx264 -preset veryfast -sc_threshold 0");
-            sb.Append(CultureInfo.InvariantCulture, $" -b:v {b} -maxrate {b * 11 / 10} -bufsize {b * 2} -force_key_frames {keys}");
+            sb.Append(CultureInfo.InvariantCulture, $" -map [v{r.Name}] -an -c:v libx264 -preset veryfast -sc_threshold 0");
+            sb.Append(CultureInfo.InvariantCulture, $" -crf {r.Crf} -maxrate {r.Bitrate} -bufsize {r.Bitrate * 2} -force_key_frames {keys}");
             sb.Append(Segment(r.Name));
         }
 

@@ -7,7 +7,7 @@ Jellyfin picks a bitrate once when playback starts and keeps it. When the connec
 This plugin gives remote clients a real HLS bitrate ladder, so the player on the TV switches quality on its own, down and back up:
 
 - **orig** – the source video, stream-copied (same picture as direct play)
-- **720p / 480p / 360p** – same codec as the source (H.264 or HEVC), so players never swap decoders mid-stream
+- **720p (≤2.5 Mbps) / 576p (≤0.9 Mbps) / 360p (≤0.4 Mbps)** – H.264, capped CRF: simple scenes take far fewer bits, busy ones are held to the cap
 
 Playback on your local network is not touched and keeps direct playing.
 
@@ -22,7 +22,7 @@ Playback on your local network is not touched and keeps direct playing.
 
 A title qualifies when the client is remote, the video is H.264 or HEVC, the client can play that codec over HLS, the default audio track is used, and subtitles are off or delivered as text. Non-Matroska files without stored keyframes are scanned in the background and play the usual way until that's done.
 
-Encoding cost on CPU: about 8× realtime for H.264 rungs and 3× for HEVC rungs on a 16-thread machine with a 1080p source.
+Encoding cost on CPU, 1080p source, all three rungs at once: about 6× realtime on a Ryzen 7 8845HS (16 threads), about 1.2× on a 4-core Sandy Bridge Xeon (E5-1620). HEVC rungs were dropped because x265 runs at about 0.5× realtime on that class of CPU.
 
 ## Settings
 
@@ -34,7 +34,7 @@ Dashboard → Plugins → Adaptive Streaming:
 ## Known limits
 
 - A sudden, very large drop (say 100 Mbps to 1 Mbps) while on the top rung can still stall for 10–20 s: the segment being downloaded has to finish before the player can switch. After that it adapts normally.
-- Switching to or from the original rung on open-GOP HEVC sources can skip one or two frames.
+- With HEVC sources the player swaps decoders when it moves between the original and an encoded rung; that can skip up to a second of video.
 - HDR sources: the lower rungs are 8-bit SDR without tone mapping.
 - Only the default audio track; image subtitles (PGS, VobSub) fall back to normal Jellyfin playback.
 

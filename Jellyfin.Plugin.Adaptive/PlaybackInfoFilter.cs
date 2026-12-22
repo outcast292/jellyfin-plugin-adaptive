@@ -125,7 +125,7 @@ public class PlaybackInfoFilter : IAsyncActionFilter
 
         var size = new FileInfo(source.Path).Length;
         var existing = _cache.Ladder(id);
-        if (existing is not null && existing.Path == source.Path && existing.Size == size)
+        if (existing is not null && existing.Path == source.Path && existing.Size == size && existing.Version == Ladder.CurrentVersion)
         {
             return existing;
         }
@@ -144,6 +144,7 @@ public class PlaybackInfoFilter : IAsyncActionFilter
 
         var ladder = new Ladder
         {
+            Version = Ladder.CurrentVersion,
             Path = source.Path,
             Size = size,
             Codec = video.Codec,

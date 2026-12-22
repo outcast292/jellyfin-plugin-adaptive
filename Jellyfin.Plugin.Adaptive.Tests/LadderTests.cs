@@ -30,13 +30,14 @@ public class LadderTests
     [Fact]
     public void OnlyRungsBelowTheSource()
     {
-        Assert.Equal(["orig", "480", "360"], Make(720).Rungs.Select(r => r.Name));
+        Assert.Equal(["orig", "576", "360"], Make(720).Rungs.Select(r => r.Name));
     }
 
     [Theory]
     [InlineData(null, "720")]
     [InlineData(120_000_000, "orig")]
     [InlineData(3_200_000, "720")]
+    [InlineData(1_500_000, "576")]
     [InlineData(1_000_000, "360")]
     [InlineData(100_000, "360")]
     public void StartsOnWhatTheClientMeasured(int? max, string expected)

@@ -44,8 +44,8 @@ PROFILE = {
 }
 
 
-def playback_url(item, key):
-    body = json.dumps({"MaxStreamingBitrate": 120_000_000, "DeviceProfile": PROFILE}).encode()
+def playback_url(item, key, max_bitrate):
+    body = json.dumps({"MaxStreamingBitrate": max_bitrate, "DeviceProfile": PROFILE}).encode()
     req = urllib.request.Request(f"http://localhost:8096/Items/{item}/PlaybackInfo", data=body, method="POST",
                                  headers={"Content-Type": "application/json", "Authorization": f'MediaBrowser Token="{key}"'})
     source = json.load(urllib.request.urlopen(req))["MediaSources"][0]
@@ -63,14 +63,15 @@ def ladder(path):
 def main():
     item, key = sys.argv[1], sys.argv[2]
     schedule = [tuple(map(int, p.split(":"))) for p in (sys.argv[3] if len(sys.argv) > 3 else "0:0,45:800,105:0").split(",")]
-    path = playback_url(item, key)
+    # Like jellyfin-web's bitrate test: the client reports the link speed it measured at start.
+    path = playback_url(item, key, schedule[0][1] * 1000 or 120_000_000)
     rungs = ladder(path)
     print("playing", path.split("?")[0])
 
     toxi("POST", "/proxies", {"name": "jf", "listen": "0.0.0.0:8097", "upstream": "jellyfin:8096"})
     set_rate(0)
 
-    cmd = ["docker", "compose", "--profile", "test", "run", "--rm", "-e", os.environ.get("ABR_GST_DEBUG", "GST_DEBUG=hlsdemux2:4"), "player",
+    cmd = ["docker", "compose", "--profile", "test", "run", "--rm", "--name", "abr-player", "-e", os.environ.get("ABR_GST_DEBUG", "GST_DEBUG=hlsdemux2:4"), "player",
            "gst-launch-1.0", "-v", "playbin3", f"uri=http://toxiproxy:8097{path}",
            "video-sink=identity silent=false ! fakesink sync=true", "audio-sink=fakesink sync=true"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -83,6 +84,8 @@ def main():
             print(f"{at:6.1f}s  link {'unlimited' if not kbps else f'{kbps} kbps'}")
 
     threading.Thread(target=drive, daemon=True).start()
+    if os.environ.get("ABR_SECONDS"):
+        threading.Timer(float(os.environ["ABR_SECONDS"]), proc.terminate).start()
 
     raw = open(os.environ["ABR_LOG"], "w") if os.environ.get("ABR_LOG") else None
     frames, switches, errors = [], [], []
@@ -102,13 +105,15 @@ def main():
         elif "ERROR" in line or "error:" in line.lower():
             errors.append(f"{now:6.1f}s  {line.strip()[:160]}")
     proc.wait()
+    subprocess.run(["docker", "rm", "-f", "abr-player"], capture_output=True)
     set_rate(0)
 
     stalls = [(a[0], b[0] - a[0]) for a, b in zip(frames, frames[1:]) if b[0] - a[0] > 1.0]
     jumps = [(b[0], b[1] - a[1], a[2]) for a, b in zip(frames, frames[1:])
              if not 0 < b[1] - a[1] < FRAME_GAP * a[2]]
 
-    print(f"\nframes {len(frames)}  switches {len(switches)}  stalls {len(stalls)}  pts jumps {len(jumps)}  errors {len(errors)}")
+    first = frames[0][0] if frames else float("nan")
+    print(f"\nfirst frame {first:.1f}s  frames {len(frames)}  switches {len(switches)}  stalls {len(stalls)}  pts jumps {len(jumps)}  errors {len(errors)}")
     for at, d in stalls:
         print(f"  stall  {at:6.1f}s  {d:.1f}s")
     for at, d, fd in jumps[:20]:

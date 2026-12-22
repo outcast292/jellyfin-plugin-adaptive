@@ -4,17 +4,22 @@ using System.Text.Json;
 
 namespace Jellyfin.Plugin.Adaptive;
 
-public record Rung(string Name, int Height, int Bitrate);
+public record Rung(string Name, int Height, int Bitrate, int Crf = 0);
 
 public class Ladder
 {
     public const double SegmentLength = 4;
 
+    // Bump when the encoded rungs change, so cached segments from older settings are thrown away.
+    public const int CurrentVersion = 2;
+
+    public int Version { get; set; }
+
     public string Path { get; set; } = string.Empty;
 
     public long Size { get; set; }
 
-    // "h264" or "hevc"; lower rungs use the same codec so players don't swap decoders mid-stream.
+    // Source codec, "h264" or "hevc". Encoded rungs are always H.264: x265 can't keep up on older CPUs.
     public string Codec { get; set; } = string.Empty;
 
     public int Width { get; set; }
@@ -41,10 +46,11 @@ public class Ladder
 
     public bool CanCopyAudio => AudioCodec is "aac" or "ac3" or "eac3";
 
+    // Capped CRF: easy scenes use fewer bits, hard ones are held to the cap. 576p beats 480p and
+    // 540p at the same rate once scaled up on a 1080p screen.
     public IEnumerable<Rung> Encoded =>
-        new[] { (720, 2_500_000, 1_800_000), (480, 1_100_000, 800_000), (360, 500_000, 400_000) }
-            .Where(r => r.Item1 < Height)
-            .Select(r => new Rung(r.Item1.ToString(CultureInfo.InvariantCulture), r.Item1, Hevc ? r.Item3 : r.Item2));
+        new[] { new Rung("720", 720, 2_500_000, 21), new Rung("576", 576, 900_000, 23), new Rung("360", 360, 400_000, 23) }
+            .Where(r => r.Height < Height);
 
     public IEnumerable<Rung> Rungs => Encoded.Prepend(new Rung("orig", Height, Bitrate));
 
@@ -125,15 +131,10 @@ public class Ladder
 
     private string VideoCodecTag(Rung r)
     {
-        if (Hevc)
+        if (Hevc && r.Name == "orig")
         {
-            if (r.Name == "orig")
-            {
-                var main10 = Profile.Contains("10", StringComparison.Ordinal);
-                return $"hvc1.{(main10 ? "2.4" : "1.6")}.L{(Level > 0 ? Level : 150)}.90";
-            }
-
-            return r.Height >= 720 ? "hvc1.1.6.L93.90" : "hvc1.1.6.L90.90";
+            var main10 = Profile.Contains("10", StringComparison.Ordinal);
+            return $"hvc1.{(main10 ? "2.4" : "1.6")}.L{(Level > 0 ? Level : 150)}.90";
         }
 
         if (r.Name == "orig")
@@ -142,6 +143,6 @@ public class Ladder
             return $"avc1.{idc}00{(Level > 0 ? Level : 51):x2}";
         }
 
-        return r.Height >= 720 ? "avc1.64001f" : "avc1.64001e";
+        return r.Height > 480 ? "avc1.64001f" : "avc1.64001e";
     }
 }
