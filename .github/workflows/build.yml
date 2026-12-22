@@ -40,6 +40,7 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/jellyfin-plugin-adaptive.zip --generate-notes
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/jellyfin-plugin-adaptive.zip"
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           notes=$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")
           git checkout main
           python3 .github/manifest.py "$VERSION" dist/jellyfin-plugin-adaptive.zip "$url" "${notes:-$GITHUB_REF_NAME}"
