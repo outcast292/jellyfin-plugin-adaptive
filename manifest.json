@@ -6,6 +6,7 @@
     "overview": "Adaptive bitrate for remote playback",
     "owner": "outcast292",
     "category": "General",
+    "imageUrl": "https://raw.githubusercontent.com/outcast292/jellyfin-plugin-adaptive/main/image.png",
     "versions": [
       {
         "version": "0.2.0.0",
