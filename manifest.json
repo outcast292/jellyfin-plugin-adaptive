@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "349423a6-b75e-4804-8440-9e12fcef1455",
+    "name": "Adaptive Streaming",
+    "description": "Gives remote clients a real HLS bitrate ladder (original, 720p, 480p, 360p) so the player switches quality on its own, down and back up. Lower rungs are encoded the first time a title is played remotely and cached. Local playback keeps direct playing.",
+    "overview": "Adaptive bitrate for remote playback",
+    "owner": "outcast292",
+    "category": "General",
+    "versions": [
+      {
+        "version": "0.1.0.0",
+        "changelog": "First release.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/outcast292/jellyfin-plugin-adaptive/releases/download/v0.1.0/jellyfin-plugin-adaptive.zip",
+        "checksum": "4fff5c4f89c77103ea96110db93199a9",
+        "timestamp": "2026-12-22T21:41:00Z"
+      }
+    ]
+  }
+]
