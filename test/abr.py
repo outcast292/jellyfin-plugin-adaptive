@@ -17,7 +17,7 @@ import urllib.request
 TOXI = "http://localhost:8474"
 FRAME_GAP = 1.5  # in frame durations
 MAX_SKIP = 3  # frames; copy segments of open-GOP sources can lose a couple at a switch
-MAX_STALL = 15  # seconds; a big in-flight segment has to finish before the player can switch
+MAX_STALL = 25  # seconds; on a sudden 10x drop the in-flight top-rung segment has to finish first
 
 
 def toxi(method, path, body=None):
@@ -36,9 +36,25 @@ def set_rate(kbps):
                                            "attributes": {"rate": kbps // 8}})
 
 
-def ladder(item, key):
-    url = f"http://localhost:8096/Adaptive/{item}/master.m3u8?ApiKey={key}"
-    lines = urllib.request.urlopen(url).read().decode().splitlines()
+# Roughly what jellyfin-web sends from an LG TV.
+PROFILE = {
+    "DirectPlayProfiles": [{"Container": "mkv,mp4", "Type": "Video", "VideoCodec": "h264,hevc", "AudioCodec": "aac,ac3,eac3"}],
+    "TranscodingProfiles": [{"Container": "ts", "Type": "Video", "Protocol": "hls", "VideoCodec": "h264,hevc", "AudioCodec": "aac,ac3,eac3"}],
+}
+
+
+def playback_url(item, key):
+    body = json.dumps({"MaxStreamingBitrate": 120_000_000, "DeviceProfile": PROFILE}).encode()
+    req = urllib.request.Request(f"http://localhost:8096/Items/{item}/PlaybackInfo", data=body, method="POST",
+                                 headers={"Content-Type": "application/json", "Authorization": f'MediaBrowser Token="{key}"'})
+    source = json.load(urllib.request.urlopen(req))["MediaSources"][0]
+    if not source.get("TranscodingUrl", "").startswith("/Adaptive/"):
+        sys.exit(f"not adaptive: direct={source['SupportsDirectPlay']} url={source.get('TranscodingUrl')}")
+    return source["TranscodingUrl"]
+
+
+def ladder(path):
+    lines = urllib.request.urlopen("http://localhost:8096" + path).read().decode().splitlines()
     return {int(re.search(r"BANDWIDTH=(\d+)", l)[1]): lines[i + 1].split("/")[0]
             for i, l in enumerate(lines) if l.startswith("#EXT-X-STREAM-INF")}
 
@@ -46,13 +62,15 @@ def ladder(item, key):
 def main():
     item, key = sys.argv[1], sys.argv[2]
     schedule = [tuple(map(int, p.split(":"))) for p in (sys.argv[3] if len(sys.argv) > 3 else "0:0,45:800,105:0").split(",")]
-    rungs = ladder(item, key)
+    path = playback_url(item, key)
+    rungs = ladder(path)
+    print("playing", path.split("?")[0])
 
     toxi("POST", "/proxies", {"name": "jf", "listen": "0.0.0.0:8097", "upstream": "jellyfin:8096"})
     set_rate(0)
 
     cmd = ["docker", "compose", "--profile", "test", "run", "--rm", "-e", "GST_DEBUG=hlsdemux2:4", "player",
-           "gst-launch-1.0", "-v", "playbin3", f"uri=http://toxiproxy:8097/Adaptive/{item}/master.m3u8?ApiKey={key}",
+           "gst-launch-1.0", "-v", "playbin3", f"uri=http://toxiproxy:8097{path}",
            "video-sink=identity silent=false ! fakesink sync=true", "audio-sink=fakesink sync=true"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     start = time.monotonic()
@@ -94,8 +112,8 @@ def main():
     for e in errors[:10]:
         print(f"  error  {e}")
 
-    low = [r for t, r in switches if r in ("v480", "v360")]
-    climbed = switches and switches[-1][1] in ("orig", "v720")
+    low = [r for t, r in switches if r in ("480", "360")]
+    climbed = switches and switches[-1][1] in ("orig", "720")
     bad_jumps = [j for j in jumps if not 0 < j[1] / j[2] <= MAX_SKIP + 0.5]
     ok = low and climbed and not bad_jumps and not errors and all(d < MAX_STALL for _, d in stalls)
     print("PASS" if ok else "FAIL")

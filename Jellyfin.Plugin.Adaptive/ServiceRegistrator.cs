@@ -10,6 +10,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection services, IServerApplicationHost host)
     {
         services.AddSingleton<Cache>();
+        services.AddSingleton<Encoder>();
         services.Configure<MvcOptions>(o => o.Filters.Add<PlaybackInfoFilter>());
     }
 }

@@ -6,12 +6,41 @@ Jellyfin picks a bitrate once when playback starts and keeps it. When the connec
 
 This plugin gives remote clients a real HLS bitrate ladder, so the player on the TV switches quality on its own, down and back up:
 
-- **original** – the source video, stream-copied (same quality as direct play)
-- **720p / 480p / 360p** – H.264, encoded the first time a title is played remotely and kept in a cache
+- **orig** – the source video, stream-copied (same picture as direct play)
+- **720p / 480p / 360p** – same codec as the source (H.264 or HEVC), so players never swap decoders mid-stream
 
 Playback on your local network is not touched and keeps direct playing.
 
-> Work in progress. Targets Jellyfin 12.4.
+> Targets Jellyfin 12.4. Early days – feedback welcome.
+
+## How it works
+
+1. A remote client asks for playback info. If the title qualifies, the plugin swaps the answer for its own HLS master playlist. Otherwise Jellyfin behaves as usual.
+2. Segments are cut at the source's keyframes (from Jellyfin's keyframe data or the Matroska cues), and every rung is cut at exactly the same points.
+3. The first time a title is played remotely, ffmpeg encodes the lower rungs just ahead of the player and keeps them in the cache. Later plays cost nothing. The original rung is stream-copied on the fly and not kept.
+4. The client's own speed test picks the starting rung; after that the player adapts by itself.
+
+A title qualifies when the client is remote, the video is H.264 or HEVC, the client can play that codec over HLS, the default audio track is used, and subtitles are off or delivered as text. Non-Matroska files without stored keyframes are scanned in the background and play the usual way until that's done.
+
+Encoding cost on CPU: about 8× realtime for H.264 rungs and 3× for HEVC rungs on a 16-thread machine with a 1080p source.
+
+## Settings
+
+Dashboard → Plugins → Adaptive Streaming:
+
+- **Cache path** – where encoded rungs go (default: Jellyfin's cache folder)
+- **Cache size** – least recently played titles are removed above this
+
+## Known limits
+
+- A sudden, very large drop (say 100 Mbps to 1 Mbps) while on the top rung can still stall for 10–20 s: the segment being downloaded has to finish before the player can switch. After that it adapts normally.
+- Switching to or from the original rung on open-GOP HEVC sources can skip one or two frames.
+- HDR sources: the lower rungs are 8-bit SDR without tone mapping.
+- Only the default audio track; image subtitles (PGS, VobSub) fall back to normal Jellyfin playback.
+
+## Install
+
+Grab `jellyfin-plugin-adaptive.zip` from the releases, unzip `Jellyfin.Plugin.Adaptive.dll` into `<jellyfin config>/plugins/Adaptive/` and restart Jellyfin.
 
 ## Development
 
@@ -22,7 +51,14 @@ dotnet publish Jellyfin.Plugin.Adaptive -c Release -o dist/Adaptive
 docker compose up -d
 ```
 
-Jellyfin runs on http://localhost:8096 with the plugin loaded. Put test videos in `dev/media`.
+Jellyfin runs on http://localhost:8096 with the plugin loaded. Put test videos in `dev/media`. To make your browser count as remote, set Dashboard → Networking → LAN networks to something unused like `192.0.2.0/24`.
+
+`dotnet test` runs the unit tests. `test/abr.py` plays a title through a throttled link with a headless GStreamer player and checks that it switches down and back up without frame skips:
+
+```sh
+docker compose --profile test up -d toxiproxy
+python3 test/abr.py <item-id> <api-key> "0:0,45:800,105:0"   # seconds:kbps, 0 = unlimited
+```
 
 ## License
 
