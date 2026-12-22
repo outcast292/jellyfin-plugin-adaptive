@@ -17,14 +17,14 @@ public class LadderTests
     [Fact]
     public void CutsAtFirstKeyframePastEachTarget()
     {
-        Assert.Equal([0, 4.5, 9, 13], Make().Starts);
+        Assert.Equal([0, 3, 4.5, 6, 9, 13], Make().Starts);
     }
 
     [Fact]
     public void DoesNotLeaveATinyLastSegment()
     {
         Assert.DoesNotContain(19.8, Make().Starts);
-        Assert.Equal(7, Make().Length(3), 3);
+        Assert.Equal(7, Make().Length(5), 3);
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public class LadderTests
     {
         var text = Make().MediaPlaylist();
         Assert.Contains("#EXT-X-TARGETDURATION:7", text, StringComparison.Ordinal);
-        Assert.Contains("#EXTINF:4.500,\n0.ts", text, StringComparison.Ordinal);
-        Assert.EndsWith("3.ts\n#EXT-X-ENDLIST\n", text, StringComparison.Ordinal);
+        Assert.Contains("#EXTINF:3.000,\n0.ts", text, StringComparison.Ordinal);
+        Assert.EndsWith("5.ts\n#EXT-X-ENDLIST\n", text, StringComparison.Ordinal);
     }
 }

@@ -8,10 +8,11 @@ public record Rung(string Name, int Height, int Bitrate, int Crf = 0);
 
 public class Ladder
 {
-    public const double SegmentLength = 4;
+    // Short segments: a player that guessed too high only has to finish one of them after a drop.
+    public const double SegmentLength = 2;
 
     // Bump when the encoded rungs change, so cached segments from older settings are thrown away.
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public int Version { get; set; }
 
